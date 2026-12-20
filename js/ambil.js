@@ -3,38 +3,68 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){return ''}}
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';t.classList.remove('show');void t.offsetWidth;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3400)}
-let API='',CFG={},items=[],sel=null,scanStream=null,camStream=null,scanning=false,foto=null,busy=false,posPromise=Promise.resolve(null);
+let API='',CFG={},items=[],cart=[],scanStream=null,scanning=false,zxr=null,lastCode='',lastAt=0,camStream=null,foto=null,busy=false,posPromise=Promise.resolve(null);
 const need=k=>((CFG.pengambilan||{})[k])!==false;
 
-/* Scan barcode */
-function pick(code){
+/* Cari barang: toleran huruf besar kecil, spasi, nol di depan, dan tautan ?kode= */
+const norm=s=>String(s==null?'':s).trim().toLowerCase().replace(/\s+/g,'');
+const nz=s=>norm(s).replace(/^0+(?=\d)/,'');
+function cari(code){
   let k=String(code).trim();
   try{k=new URL(k).searchParams.get('kode')||k}catch(e){}
-  const c=k.toLowerCase(),it=items.find(i=>String(i.kode).toLowerCase()===c);
-  if(!it){sel=null;toast('Kode “'+code+'” tidak ditemukan');return show()}
-  sel=it.id;$('#kd').value=it.kode;$('#qt').value=1;show();
+  const a=norm(k),b=nz(k);
+  return items.find(i=>norm(i.kode)===a)||items.find(i=>nz(i.kode)===b)||items.find(i=>norm(i.nama)===a)||null;
 }
-function show(){
-  const it=items.find(i=>i.id===sel),ok=it&&it.stok>0;
-  $('#sel').innerHTML=it?`<div class="row sp" style="margin-top:10px"><div><div class="b">${esc(it.nama)}</div><div class="mu">${esc(it.kode)}${it.lokasi?', '+esc(it.lokasi):''}</div></div><div style="text-align:right"><div class="b" style="font-size:26px;line-height:1">${it.stok}</div><div class="mu">${esc(it.satuan||'')} tersedia</div></div></div>${ok?'':'<div class="mu" style="margin-top:8px">Stok habis, barang tidak bisa diambil.</div>'}`:'';
-  $('#fm').hidden=!ok;$('#fs').hidden=!ok;$('#fc3').hidden=!ok;$('#pb').value=it?it.kode:'';
+function hint(t,bad){const h=$('#hint');h.textContent=t;h.style.color=bad?'#b3382d':''}
+
+/* Daftar barang yang diambil */
+function pick(code){
+  const raw=String(code).trim();
+  if(!items.length){hint('Daftar barang belum dimuat atau masih kosong. Muat ulang halaman.',true);return false}
+  const it=cari(raw);
+  if(!it){hint('Kode “'+raw+'” tidak ada di daftar barang. Pastikan kode di menu Barang sama dengan isi barcode.',true);toast('Kode tidak ditemukan: '+raw);return false}
+  if(it.stok<=0){hint(it.nama+' sedang habis.',true);toast(it.nama+': stok habis');return false}
+  const l=cart.find(x=>x.id===it.id);
+  if(l){if(l.qty>=it.stok){toast('Stok '+it.nama+' tinggal '+it.stok);return true}l.qty++}else cart.push({id:it.id,qty:1});
+  hint('Terbaca '+raw+': '+it.nama+' ditambahkan');
+  $('#kd').value='';$('#pb').value='';if(navigator.vibrate)navigator.vibrate(40);
+  render();return true;
 }
-async function startScan(){
-  stopCam();
-  if(!('BarcodeDetector' in window))return toast('Browser ini belum bisa scan kamera. Ketik kode di kolom atas, atau pakai scanner barcode.');
-  try{scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){return toast('Kamera tidak diizinkan. Ketik kodenya saja.')}
-  const v=$('#vid');v.srcObject=scanStream;$('#cam').hidden=false;try{await v.play()}catch(e){}
-  const det=new BarcodeDetector();scanning=true;
-  const loop=async()=>{if(!scanning)return;try{const r=await det.detect(v);if(r.length){const c=r[0].rawValue;stopScan();pick(c);return}}catch(e){}setTimeout(loop,250)};loop();
+function render(){
+  const has=cart.length>0;
+  $('#fl').hidden=!has;$('#fm').hidden=!has;$('#fs').hidden=!has;$('#fc3').hidden=!has;
+  $('#cart').innerHTML=cart.map((l,i)=>{const it=items.find(x=>x.id===l.id);return `<div class="row sp" style="padding:9px 0;border-bottom:1px solid var(--ln)"><div style="min-width:0"><div class="b">${esc(it.nama)}</div><div class="mu">${esc(it.kode)}${it.lokasi?', '+esc(it.lokasi):''}, tersedia ${it.stok} ${esc(it.satuan||'')}</div></div><div class="row" style="flex:none;gap:6px"><button data-m="${i}" aria-label="Kurangi">−</button><b style="min-width:24px;text-align:center">${l.qty}</b><button data-p="${i}" aria-label="Tambah">+</button><button data-x="${i}" aria-label="Hapus">×</button></div></div>`}).join('');
 }
-function stopScan(){scanning=false;if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null}$('#cam').hidden=true}
-$('#bs').onclick=startScan;$('#bx').onclick=stopScan;
-$('#pb').onchange=e=>{if(e.target.value)pick(e.target.value)};
+$('#cart').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.m!=null){const l=cart[+d.m];if(--l.qty<1)cart.splice(+d.m,1)}
+  if(d.p!=null){const l=cart[+d.p],it=items.find(x=>x.id===l.id);if(l.qty<it.stok)l.qty++;else toast('Stok tinggal '+it.stok)}
+  if(d.x!=null)cart.splice(+d.x,1);
+  render();
+};
 $('#kd').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim())pick(e.target.value)};
-$('#mn').onclick=()=>{const q=$('#qt');q.value=Math.max(1,(+q.value||1)-1)};
-$('#pl').onclick=()=>{const q=$('#qt');q.value=(+q.value||0)+1};
+$('#pb').onchange=e=>{if(e.target.value)pick(e.target.value)};
 $('#nm').value=ls('atk_nm');$('#dv').value=ls('atk_dv');
 $('#nm').oninput=e=>ls('atk_nm',e.target.value);$('#dv').oninput=e=>ls('atk_dv',e.target.value);
+
+/* Scan barcode dan QR: pemindai bawaan browser, dengan cadangan ZXing untuk iPhone, Firefox, dan desktop */
+function onCode(c){const n=Date.now();if(c===lastCode&&n-lastAt<1800)return;lastCode=c;lastAt=n;pick(c)}
+async function startScan(){
+  stopCam();stopScan();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return toast('Kamera tidak tersedia di browser ini. Ketik kode atau pilih nama barang.');
+  $('#cam').hidden=false;
+  if('BarcodeDetector' in window){
+    try{scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){$('#cam').hidden=true;return toast('Kamera tidak diizinkan. Izinkan kamera di pengaturan browser.')}
+    const v=$('#vid');v.srcObject=scanStream;try{await v.play()}catch(e){}
+    const det=new BarcodeDetector();scanning=true;
+    const loop=async()=>{if(!scanning)return;try{const r=await det.detect(v);if(r.length)onCode(r[0].rawValue)}catch(e){}setTimeout(loop,200)};loop();
+  }else if(window.ZXing){
+    try{zxr=new ZXing.BrowserMultiFormatReader();await zxr.decodeFromConstraints({video:{facingMode:'environment'}},$('#vid'),res=>{if(res)onCode(res.getText())})}
+    catch(e){stopScan();toast('Kamera tidak diizinkan atau tidak ditemukan.')}
+  }else{$('#cam').hidden=true;toast('Pemindai belum termuat. Muat ulang halaman.')}
+}
+function stopScan(){scanning=false;if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null}if(zxr){try{zxr.reset()}catch(e){}zxr=null}$('#cam').hidden=true}
+$('#bs').onclick=startScan;$('#bx').onclick=stopScan;
 
 /* Tanda tangan */
 const sg=$('#sg'),sx=sg.getContext('2d');let drawing=false,signed=false;
@@ -90,22 +120,21 @@ $('#ff').onchange=async e=>{const f=e.target.files[0];if(!f)return;const bm=awai
 /* Kirim */
 $('#go').onclick=async()=>{
   if(busy)return;
-  const nama=$('#nm').value.trim(),div=$('#dv').value.trim(),q=parseInt($('#qt').value,10),it=items.find(i=>i.id===sel);
-  if(!it)return toast('Scan barang dulu');
+  const nama=$('#nm').value.trim();
+  if(!cart.length)return toast('Scan barang dulu');
   if(!nama)return toast('Isi nama pengambil');
-  if(!(q>0))return toast('Jumlah minimal 1');
-  if(q>it.stok)return toast('Stok tidak cukup. Sisa '+it.stok);
+  for(const l of cart){const it=items.find(x=>x.id===l.id);if(l.qty>it.stok)return toast('Stok '+it.nama+' tidak cukup. Sisa '+it.stok)}
   if(need('wajibTtd')&&!signed)return toast('Tanda tangan dulu');
   if(need('wajibFoto')&&!foto)return toast('Ambil foto bukti dulu');
   if(need('wajibLokasi')&&foto&&foto.lat==null)return toast('Lokasi belum terdeteksi. Ambil foto ulang dengan GPS aktif');
   busy=true;$('#go').disabled=true;
   try{
-    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'ambil',id:sel,qty:q,pengambil:nama,divisi:div,keperluan:$('#kp').value.trim(),foto:foto&&foto.data,lat:foto&&foto.lat,lng:foto&&foto.lng,akurasi:foto&&foto.acc,alamat:foto&&foto.al,ttd:signed?sg.toDataURL('image/png'):null})});
+    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'ambil',lines:cart.map(l=>({id:l.id,qty:l.qty})),pengambil:nama,divisi:$('#dv').value.trim(),keperluan:$('#kp').value.trim(),foto:foto&&foto.data,lat:foto&&foto.lat,lng:foto&&foto.lng,akurasi:foto&&foto.acc,alamat:foto&&foto.al,ttd:signed?sg.toDataURL('image/png'):null})});
     const j=await r.json();if(j.error)throw new Error(j.error);
-    it.stok-=q;
-    $('#done').innerHTML='<div class="b" style="font-size:18px">Pengambilan tercatat</div><div class="mu" style="margin:4px 0 12px">'+q+' '+esc(it.satuan||'')+' '+esc(it.nama)+' atas nama '+esc(nama)+'</div><button class="pri" id="again" style="width:100%">Ambil barang lain</button>';
+    const ringkas=cart.map(l=>{const it=items.find(x=>x.id===l.id);it.stok-=l.qty;return l.qty+' '+esc(it.satuan||'')+' '+esc(it.nama)}).join(', ');
+    $('#done').innerHTML='<div class="b" style="font-size:18px">Pengambilan tercatat</div><div class="mu" style="margin:4px 0 12px">'+ringkas+' atas nama '+esc(nama)+'</div><button class="pri" id="again" style="width:100%">Ambil barang lain</button>';
     $('#done').hidden=false;$('#main').hidden=true;
-    $('#again').onclick=()=>{$('#done').hidden=true;$('#main').hidden=false;sel=null;foto=null;sgInit();$('#kd').value='';$('#kp').value='';$('#fp').innerHTML='';show();scrollTo(0,0)};
+    $('#again').onclick=()=>{$('#done').hidden=true;$('#main').hidden=false;cart=[];foto=null;sgInit();$('#kd').value='';$('#kp').value='';$('#fp').innerHTML='';hint('');render();scrollTo(0,0)};
   }catch(e){toast(e.message||'Gagal menyimpan. Periksa koneksi lalu coba lagi.')}
   finally{busy=false;$('#go').disabled=false}
 };

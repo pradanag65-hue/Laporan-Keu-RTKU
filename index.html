@@ -71,11 +71,12 @@
 <button class="pri" id="sv" style="width:100%">Simpan barang</button>
 </div>
 <div class="card">
-<h3>Impor banyak barang</h3>
-<div class="mu" style="margin-bottom:6px">Satu baris satu barang: kode,nama,kategori,satuan,stok,minimal,lokasi,harga</div>
-<textarea id="im" rows="6" placeholder="ATK001,Pulpen hitam,Alat tulis,pcs,50,10,Rak A1,3500"></textarea>
-<label>Atau pilih file JSON (contoh: data/barang-awal.json)</label><input id="ij" type="file" accept="application/json">
-<button class="pri" id="ib" style="width:100%">Impor dari teks</button>
+<h3>Impor dari Excel</h3>
+<div class="mu" style="margin-bottom:10px">Unduh template, isi di Excel (kolom Kode, Nama, Kategori, Satuan, Stok, Minimal, Lokasi, Harga), lalu pilih file .xlsx di sini. Kode yang sudah ada akan diperbarui.</div>
+<button id="tp" style="margin-bottom:12px">Unduh template Excel</button>
+<label>File Excel (.xlsx)</label><input id="ix" type="file" accept=".xlsx,.xls">
+<div class="mu" id="xi" style="margin-bottom:10px"></div>
+<button class="pri" id="ib" style="width:100%" disabled>Impor ke database</button>
 </div>
 </div>
 </section>
@@ -90,19 +91,21 @@
 <div class="mu">Laporan memakai 1.000 transaksi terakhir.</div>
 </section>
 <section id="v-klm" hidden>
-<div class="card noprint"><div class="grid g3" style="gap:8px">
+<div class="card noprint" id="kctl"><div class="grid g3" style="gap:8px">
 <div><label>Bulan</label><input id="km" type="month"></div>
 <div><label>Periode</label><select id="kq"><option value="1">Periode 1 (tanggal 1–15)</option><option value="2">Periode 2 (tanggal 16–akhir bulan)</option></select></div>
-<div><label>&nbsp;</label><div class="row"><button id="kb" class="pri">Buat laporan</button><button id="kc">Cetak / PDF</button></div></div>
+<div><label>&nbsp;</label><div class="row"><button id="kb" class="pri">Buat laporan</button></div></div>
 <div><label>Mengetahui (Manajer Unit Transportasi)</label><input id="kn1" value="Wahyu Saktiaji, S.E"></div>
 <div><label>Mengajukan (Staff Keuangan)</label><input id="kn2" value="Dwi Fitriyani"></div></div></div>
 <div class="card noprint tw" id="kl2"></div>
+<div class="row sp noprint" id="dbar" hidden style="margin-bottom:14px"><button id="kback">‹ Kembali</button><button class="pri" id="kprint">Cetak / PDF</button></div>
 <div id="doc" hidden></div>
 </section>
 </main></div>
 <datalist id="kat"></datalist><datalist id="sat"></datalist>
 <div id="toast"></div>
 
+<script src="js/xlsx.mini.min.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/app.js"></script>
 </body></html>

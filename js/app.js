@@ -89,20 +89,37 @@ $('#sv').onclick=async()=>{
     toast('Barang tersimpan');['fk','fn','fc','fl','fs','ft','fm','fh'].forEach(x=>$('#'+x).value='');load()}
   catch(e){toast(e.message)}
 };
+const TPL=[['Kode','Nama','Kategori','Satuan','Stok','Minimal','Lokasi','Harga'],['ATK001','HVS A4','Kertas','rim',0,0,'',0],['ATK002','HVS F4','Kertas','rim',0,0,'',0],['ATK003','Bantex Odner','Map dan arsip','pcs',0,0,'',0],['ATK004','Map File','Map dan arsip','pcs',0,0,'',0],['ATK005','Buku Batik','Alat tulis','pcs',0,0,'',0],['ATK006','Gunting','Alat tulis','pcs',0,0,'',0],['ATK007','Spidol Whiteboard','Alat tulis','pcs',0,0,'',0],['ATK008','Marker Putih','Alat tulis','pcs',0,0,'',0],['ATK009','Snowman Kecil','Alat tulis','pcs',0,0,'',0],['ATK010','Double Tape Kecil','Perekat','pcs',0,0,'',0]];
+let xr=[];
+/* Angka dari Excel: terima 3500, "3.500", "Rp 3.500", atau "3.500,50" */
+function num(v){
+  if(typeof v==='number')return isFinite(v)?v:0;
+  let t=String(v||'').replace(/[^0-9,.-]/g,'');
+  if(t.includes(',')&&t.includes('.'))t=t.replace(/\./g,'').replace(',','.');
+  else if(t.includes(','))t=t.replace(',','.');
+  else if(/^-?\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');
+  return Number(t)||0;
+}
+$('#tp').onclick=()=>{
+  const ws=XLSX.utils.aoa_to_sheet(TPL);ws['!cols']=[{wch:12},{wch:28},{wch:18},{wch:9},{wch:8},{wch:9},{wch:14},{wch:12}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Barang');XLSX.writeFile(wb,'template-barang.xlsx');
+};
+$('#ix').onchange=async e=>{
+  const f=e.target.files[0];xr=[];$('#ib').disabled=true;$('#xi').textContent='';if(!f)return;
+  try{
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]];
+    const g=(o,...ks)=>{for(const k of Object.keys(o)){if(ks.includes(k.toLowerCase().replace(/[^a-z]/g,'')))return o[k]}return ''};
+    xr=XLSX.utils.sheet_to_json(ws,{defval:'',raw:true}).map(o=>({kode:String(g(o,'kode','kodebarang','code')).trim(),nama:String(g(o,'nama','namabarang','barang')).trim(),kategori:String(g(o,'kategori')).trim()||'Umum',satuan:String(g(o,'satuan')).trim()||'pcs',stok:num(g(o,'stok')),min:num(g(o,'minimal','min','stokminimal')),lokasi:String(g(o,'lokasi')).trim(),harga:num(g(o,'harga','hargasatuan'))})).filter(x=>x.kode&&x.nama);
+    $('#xi').textContent=xr.length?xr.length+' barang terbaca dari sheet “'+wb.SheetNames[0]+'”. Contoh: '+xr.slice(0,2).map(x=>x.kode+' '+x.nama).join(', '):'Tidak ada baris yang terbaca. Pastikan ada kolom Kode dan Nama di baris pertama.';
+    $('#ib').disabled=!xr.length;
+  }catch(x){$('#xi').textContent='File tidak bisa dibaca. Gunakan file Excel (.xlsx).'}
+};
 $('#ib').onclick=async()=>{
-  const r=$('#im').value.split('\n').map(x=>x.split(',').map(y=>y.trim())).filter(x=>x[0]&&x[1]).map(x=>({kode:x[0],nama:x[1],kategori:x[2],satuan:x[3],stok:parseInt(x[4],10)||0,min:parseInt(x[5],10)||0,lokasi:x[6],harga:parseInt(x[7],10)||0}));
-  if(!r.length)return toast('Format belum benar');
-  try{await call({action:'impor',rows:r});$('#im').value='';toast(r.length+' barang diimpor');load()}catch(e){toast(e.message)}
+  if(!xr.length)return;$('#ib').disabled=true;
+  try{await call({action:'impor',rows:xr});toast(xr.length+' barang diimpor');xr=[];$('#ix').value='';$('#xi').textContent='';load()}
+  catch(e){toast(e.message);$('#ib').disabled=false}
 };
 
-$('#ij').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;
-  try{const a=JSON.parse(await f.text()),r=(Array.isArray(a)?a:a.barang||[]).filter(x=>x.kode&&x.nama);
-    if(!r.length)return toast('File JSON tidak berisi barang');
-    await call({action:'impor',rows:r});toast(r.length+' barang diimpor');load()}
-  catch(x){toast(x.message)}
-  e.target.value='';
-};
 
 /* Laporan */
 function lap(){
@@ -225,9 +242,10 @@ $('#kb').onclick=()=>{
 ${ph.length?`<div class="pg"><h2 style="margin-bottom:10px">LAMPIRAN DOKUMENTASI PEMBELIAN<br>PERIODE ${P.txt}</h2>`+ph.map((b,n)=>`<div style="margin-bottom:8px"><b>Lampiran ${n+1}.</b> ${dm(b.tanggal)}, ${esc(b.ket)}, ${r2(b.jumlah)}<br>`+b.foto.map(f=>`<div class="ph"><img data-id="${esc(f.id)}" alt=""><br>${new Date(f.ts).toLocaleString('id-ID',{hour12:false})}, ${f.lat==null?'lokasi tidak tersedia':f.lat.toFixed(6)+', '+f.lng.toFixed(6)}</div>`).join('')+'</div>').join('')+'</div>':''}`;
   $('#doc').hidden=false;
   $('#doc').querySelectorAll('img[data-id]').forEach(im=>fetch(API+'?foto='+im.dataset.id).then(r=>r.json()).then(j=>{im.src=j.data}).catch(()=>{im.alt='Foto gagal dimuat'}));
-  $('#doc').scrollIntoView();
+  $('#kctl').hidden=true;$('#kl2').hidden=true;$('#dbar').hidden=false;scrollTo({top:0,behavior:'smooth'});
 };
-$('#kc').onclick=()=>{if($('#doc').hidden)return toast('Buat laporan dulu');print()};
+$('#kback').onclick=()=>{$('#doc').hidden=true;$('#dbar').hidden=true;$('#kctl').hidden=false;$('#kl2').hidden=false;scrollTo({top:0,behavior:'smooth'})};
+$('#kprint').onclick=()=>print();
 function refresh(){({dash,trx:initNota,brg,lap,klm})[view]();if(view!=='brg')brg()}
 (async()=>{
   try{CFG=await (await fetch('data/config.json')).json()}catch(e){}
