@@ -7,7 +7,7 @@ const rp=n=>'Rp '+Math.round(n||0).toLocaleString('id-ID');
 const fmt=ts=>new Date(ts).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
 const day=ts=>new Date(ts).toISOString().slice(0,10);
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){return ''}}
-let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',2800)}
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';t.classList.remove('show');void t.offsetWidth;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',2800)}
 
 async function call(x){x.pin=$('#pin').value;const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(x)});const j=await r.json();if(j.error)throw new Error(j.error);return j}
 async function load(){
@@ -18,27 +18,47 @@ async function load(){
   items=j.atk;logs=j.log;beli=j.beli||[];$('#st').textContent='Sinkron '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});refresh()
 }
 
-function setTitle(t){const w=t.split(' ');$('#ttl').innerHTML='<b>'+esc(w[0])+'</b>'+(w[1]?' '+esc(w.slice(1).join(' ')):'')}
+const SUB={dash:'Ringkasan stok dan pemakaian',brg:'Kelola data barang dan stok',trx:'Catat barang masuk dari nota pembelian',klm:'Konfirmasi klaim dan buat laporan Dishub',lap:'Pemakaian dan mutasi barang'};
+function setTitle(t){$('#ttl').textContent=t;$('#sub').textContent=SUB[view]||''}
 const TT={dash:'Dashboard',trx:'Transaksi',brg:'Master barang',lap:'Laporan',klm:'Klaim Dishub'};
 document.querySelectorAll('#nv button').forEach(b=>b.onclick=()=>{
   view=b.dataset.v;document.querySelectorAll('#nv button').forEach(x=>x.classList.toggle('on',x===b));
   Object.keys(TT).forEach(n=>$('#v-'+n).hidden=n!==view);setTitle(TT[view]);
-  if(view!=='trx')stopCam();refresh();
+  if(view!=='trx')stopCam();dash.anim=true;refresh();
 });
 $('#rf').onclick=load;
 /* Dashboard */
+let dp=30;
+const PAL=['#f0683f','#8f6fe0','#1fa39c','#3b82c4','#e0a82e','#8a9aa0'];
+const ICO={box:'<svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',cash:'<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3"/><circle cx="12" cy="12" r="2.5"/></svg>',alert:'<svg viewBox="0 0 24 24"><path d="M12 4l9 16H3L12 4z"/><path d="M12 10v4M12 17h.01"/></svg>',out:'<svg viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>'};
+const ini=n=>String(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+const col=n=>PAL[[...String(n)].reduce((a,c)=>a+c.charCodeAt(0),0)%5];
+const ago=ts=>{const m=Math.round((Date.now()-ts)/6e4);return m<1?'Baru saja':m<60?m+' menit lalu':m<1440?Math.round(m/60)+' jam lalu':fmt(ts)};
 function dash(){
-  const d30=Date.now()-30*864e5,k=logs.filter(l=>l.tipe==='keluar'&&l.ts>=d30);
+  const an=dash.anim;dash.anim=false;
+  const lim=dp?Date.now()-dp*864e5:0,k=logs.filter(l=>l.tipe==='keluar'&&l.ts>=lim),per=dp?dp+' hari':'semua waktu';
   const low=items.filter(i=>i.stok<=(i.min||0)).sort((a,b)=>a.stok-b.stok);
   const nilai=items.reduce((a,i)=>a+i.stok*(i.harga||0),0);
-  const kp=(n,l)=>`<div class="card kpi" style="margin:0"><div class="n">${n}</div><div class="l">${l}</div></div>`;
-  $('#kpi').innerHTML=kp(items.length,'Jenis barang')+kp(rp(nilai),'Nilai persediaan')+kp(low.length,'Perlu restock')+kp(k.length,'Pengambilan 30 hari');
-  const g={};k.forEach(l=>{const d=l.divisi||'Tanpa divisi';g[d]=(g[d]||0)+(l.nilai||l.qty)});
-  const e=Object.entries(g).sort((a,b)=>b[1]-a[1]).slice(0,6),mx=e.length?e[0][1]:1;
-  $('#dv-ch').innerHTML=e.length?e.map(([n,v])=>`<div style="margin-bottom:8px"><div class="row sp"><span>${esc(n)}</span><span class="mu">${rp(v)}</span></div><div class="bar" style="width:${Math.max(2,v/mx*100)}%"></div></div>`).join(''):'<div class="mu">Belum ada pengambilan.</div>';
-  $('#rs-ls').innerHTML=low.length?low.slice(0,6).map(i=>`<div class="row sp" style="margin-bottom:6px"><span>${esc(i.nama)}</span><span class="tag ${i.stok<=0?'r':'w'}">${i.stok} / min ${i.min||0}</span></div>`).join(''):'<div class="mu">Semua stok aman.</div>';
-  $('#ak').innerHTML=tbl(['Waktu','Tipe','Barang','Jumlah','Oleh'],logs.slice(0,8).map(l=>[fmt(l.ts),l.tipe==='masuk'?'<span class="tag o">Masuk</span>':'<span class="tag w">Keluar</span>',esc(l.nama),l.qty+' '+esc(l.satuan||''),esc(l.tipe==='masuk'?l.keperluan:l.pengambil)]));
+  const tl=(c,ic,v,l,f,i)=>`<div class="tile ${c}${an?' in':''}" style="--i:${i}"><div class="ti">${ic}</div><div class="tn" data-to="${v}" data-f="${f}">${f==='rp'?rp(v):v}</div><div class="tl">${l}</div></div>`;
+  $('#kpi').innerHTML=tl('t1',ICO.box,items.length,'Jenis barang','n',0)+tl('t2',ICO.cash,nilai,'Nilai persediaan','rp',1)+tl('t3',ICO.alert,low.length,'Perlu restock','n',2)+tl('t4',ICO.out,k.length,'Pengambilan, '+per,'n',3);
+  if(an)document.querySelectorAll('#kpi .tn').forEach(e=>fx.count(e,+e.dataset.to,e.dataset.f==='rp'?rp:null));
+  const useRp=k.some(l=>l.nilai>0),g={};
+  k.forEach(l=>{const d=l.divisi||'Tanpa divisi';g[d]=(g[d]||0)+(useRp?l.nilai||0:l.qty)});
+  let e=Object.entries(g).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+  if(e.length>5){const r=e.slice(5).reduce((s,x)=>s+x[1],0);e=e.slice(0,5).concat([['Lainnya',r]])}
+  const tot=e.reduce((s,x)=>s+x[1],0),fm=useRp?rp:(n=>n+' unit');
+  $('#dcap').textContent='Pengambilan, '+per;
+  if(!e.length)$('#dv-ch').innerHTML='<div class="mu">Belum ada pengambilan pada periode ini.</div>';
+  else{
+    const R=54,C=2*Math.PI*R;let off=0;
+    const seg=e.map(([n,v],i)=>{const len=v/tot*C,gap=e.length>1?4:0,s=`<circle class="seg-c" style="--i:${i}" cx="70" cy="70" r="${R}" fill="none" stroke="${PAL[i]}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${Math.max(len-gap,.5)} ${C}" stroke-dashoffset="${-off}"/>`;off+=len;return s}).join('');
+    $('#dv-ch').innerHTML=`<div class="dn${an?' draw':''}"><div class="ring"><svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="${R}" fill="none" stroke="rgba(40,80,92,.08)" stroke-width="16"/><g transform="rotate(-90 70 70)">${seg}</g></svg><div class="mid"><b>${fm(tot)}</b><span>Total pemakaian</span></div></div><div class="lg">${e.map(([n,v],i)=>`<div class="lgi"><i style="background:${PAL[i]}"></i><b>${fm(v)}</b><span>${esc(n)}, ${Math.round(v/tot*100)}%</span></div>`).join('')}</div></div>`;
+  }
+  $('#ak').innerHTML=logs.length?logs.slice(0,6).map(l=>{const m=l.tipe==='masuk',nm=m?(l.keperluan||'Stok masuk'):(l.pengambil||'-');
+    return `<div class="tx"><div class="av" style="background:${col(nm)}">${esc(ini(nm))}</div><div class="tm"><b>${esc(nm)}</b><span>${esc(l.nama)}${l.divisi?', '+esc(l.divisi):''}</span><span class="ago">${ago(l.ts)}</span></div><div class="ts${m?'':' wn'}"><i></i>${m?'Masuk':'Keluar'}, ${ago(l.ts)}</div><div class="amt ${m?'pos':'neg'}">${m?'+':'−'}${l.qty} ${esc(l.satuan||'')}</div></div>`}).join(''):'<div class="mu">Belum ada aktivitas.</div>';
+  $('#rs-ls').innerHTML=low.length?'<div class="rsg">'+low.slice(0,8).map(i=>{const p=i.min?Math.max(4,Math.min(100,i.stok/i.min*100)):4;return `<div class="rs"><div class="b">${esc(i.nama)}</div><div class="mu">Stok ${i.stok} ${esc(i.satuan||'')}, minimal ${i.min||0}</div><div class="bar${an?' gr':''}" style="width:${p}%"></div></div>`}).join('')+'</div>':'<div class="mu">Semua stok aman.</div>';
 }
+$('#pp').onclick=e=>{const b=e.target.closest('button');if(!b)return;dp=+b.dataset.p;document.querySelectorAll('#pp button').forEach(x=>x.classList.toggle('on',x===b));dash.anim=true;dash()};
 function tbl(h,r,nc){return `<table><thead><tr>${h.map((x,i)=>`<th class="${nc&&nc.includes(i)?'n':''}">${x}</th>`).join('')}</tr></thead><tbody>${r.length?r.map(x=>`<tr>${x.map((c,i)=>`<td class="${nc&&nc.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${h.length}" class="mu">Belum ada data.</td></tr>`}</tbody></table>`}
 
 $('#bo').onclick=()=>open(new URL('ambil.html',location.href).href,'_blank');
@@ -215,7 +235,7 @@ function refresh(){({dash,trx:initNota,brg,lap,klm})[view]();if(view!=='brg')brg
   const pn=CFG.penandatangan||{};
   if(pn.mengetahui)$('#kn1').value=pn.mengetahui.nama;
   if(pn.mengajukan)$('#kn2').value=pn.mengajukan.nama;
-  if(CFG.namaAplikasi){document.title=CFG.namaAplikasi;$('#brand').innerHTML='<b>'+esc(CFG.namaAplikasi)+'</b><span>'+esc(CFG.unit||'')+'</span>'}
+  if(CFG.namaAplikasi){document.title=CFG.namaAplikasi;$('#brand').textContent=CFG.namaAplikasi+(CFG.unit?', '+CFG.unit:'')}
   $('#kat').innerHTML=(CFG.kategori||[]).map(k=>'<option value="'+esc(k)+'">').join('');
   $('#sat').innerHTML=(CFG.satuan||[]).map(k=>'<option value="'+esc(k)+'">').join('');
   if(!API){$('#st').textContent='Isi apiUrl di data/config.json';return}
